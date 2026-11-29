@@ -5,12 +5,11 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { uploadMp3 } from './cloudinary.service.js';
-import { extractYouTubeVideoId, fetchYouTubeMetadata } from './youtubeMetadata.services.js';
 import env from '../config/env.js';
 
-const cutterKoEndpoint = env.cutterKoEndpoint;
+// const cutterKoEndpoint = env.cutterKoEndpoint;
 // const cutterKoEndpoint = 'https://cutter-ko-a071.onrender.com/mp3';
-
+const cutterKoEndpoint = 'http://127.0.0.1:8000/mp3';
 export const downloadMp3 = async (youtubeUrl, options = {}) => {
   const videoId = extractYouTubeVideoId(youtubeUrl);
   if (!videoId) {
@@ -19,7 +18,6 @@ export const downloadMp3 = async (youtubeUrl, options = {}) => {
     throw error;
   }
 
-  const metadata = await fetchYouTubeMetadata(youtubeUrl);
   console.info('[mp3-cutter-ko] Starting media preparation', { videoId });
   const downloadUrl = new URL(cutterKoEndpoint);
   const requestId = randomUUID();
@@ -33,7 +31,7 @@ export const downloadMp3 = async (youtubeUrl, options = {}) => {
       temporaryDirectory,
       videoId,
       requestId,
-      `https://www.youtube.com/watch?v=${videoId}`,
+      youtubeUrl.trim(),
     );
     console.info('[mp3-cutter-ko] MP3 saved temporarily', {
       videoId,
@@ -69,11 +67,10 @@ export const downloadMp3 = async (youtubeUrl, options = {}) => {
 
     return {
       filename,
-      title: metadata.title || filename.replace(/\.mp3$/i, ''),
+      title: filename.replace(/\.mp3$/i, ''),
       quality: 'mp3',
       size,
-      duration: metadata.duration,
-      metadata,
+      duration: undefined,
       url: cloudinaryAsset.secure_url,
       cloudinaryPublicId: cloudinaryAsset.public_id,
       localPath,
@@ -192,6 +189,25 @@ function getResponseFilename(contentDisposition, videoId) {
   }
 
   return `${sanitizeFilename(filename?.replace(/\.mp3$/i, '') || videoId)}.mp3`;
+}
+
+function extractYouTubeVideoId(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const input = value.trim();
+  if (/^[a-zA-Z0-9_-]{11}$/.test(input)) return input;
+
+  try {
+    const url = new URL(input);
+    if (url.hostname === 'youtu.be') return url.pathname.split('/').filter(Boolean)[0] || null;
+    if (!['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(url.hostname)) {
+      return null;
+    }
+    if (url.pathname === '/watch') return url.searchParams.get('v');
+    const parts = url.pathname.split('/').filter(Boolean);
+    return ['shorts', 'embed'].includes(parts[0]) ? parts[1] || null : null;
+  } catch {
+    return null;
+  }
 }
 
 function sanitizeFilename(value) {

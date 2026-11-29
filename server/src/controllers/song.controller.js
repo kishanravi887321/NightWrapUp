@@ -3,7 +3,6 @@ import Library from '../models/library.model.js';
 import Song from '../models/song.model.js';
 import { downloadMp3 } from '../services/my.mp3download.reder.js';
 import { deleteMp3, extractCloudinaryPublicId } from '../services/cloudinary.service.js';
-import { extractYouTubeVideoId } from '../services/youtubeMetadata.services.js';
 
 export const saveSong = async (request, response, next) => {
   try {
@@ -67,14 +66,14 @@ export const saveSongNow = async ({
     });
     return existingSong;
   }
-  const generatedAudio = await downloadMp3(youtubeUrl);
-  const metadata = generatedAudio.metadata;
+  const metadata = await fetchYouTubeMetadata(youtubeUrl, youtubeVideoId);
   console.info(`[${source}] YouTube metadata ready`, {
     youtubeVideoId,
     title: metadata.title,
     channelName: metadata.channelName,
-    duration: metadata.duration,
   });
+
+  const generatedAudio = await downloadMp3(youtubeUrl);
   console.info(`[${source}] MP3 generated and uploaded`, {
     youtubeVideoId,
     cloudinaryPublicId: generatedAudio.cloudinaryPublicId,
@@ -112,6 +111,55 @@ export const saveSongNow = async ({
 
   return song;
 };
+
+async function fetchYouTubeMetadata(youtubeUrl, youtubeVideoId) {
+  const fallback = {
+    title: null,
+    channelName: null,
+    thumbnail: `https://i.ytimg.com/vi/${youtubeVideoId}/hqdefault.jpg`,
+  };
+
+  try {
+    const metadataUrl = new URL('https://www.youtube.com/oembed');
+    metadataUrl.searchParams.set('url', youtubeUrl);
+    metadataUrl.searchParams.set('format', 'json');
+
+    const response = await fetch(metadataUrl, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return fallback;
+
+    const data = await response.json();
+    return {
+      title: typeof data.title === 'string' ? data.title.trim() : fallback.title,
+      channelName: typeof data.author_name === 'string' ? data.author_name.trim() : fallback.channelName,
+      thumbnail: typeof data.thumbnail_url === 'string' ? data.thumbnail_url : fallback.thumbnail,
+    };
+  } catch (error) {
+    console.warn('Unable to fetch YouTube metadata; using fallback metadata.', error.message);
+    return fallback;
+  }
+}
+
+function extractYouTubeVideoId(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+
+  try {
+    const url = new URL(value);
+    if (url.hostname === 'youtu.be') {
+      return url.pathname.slice(1).split('/')[0] || null;
+    }
+    if (!['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(url.hostname)) {
+      return null;
+    }
+    if (url.pathname === '/watch') return url.searchParams.get('v');
+    const pathParts = url.pathname.split('/').filter(Boolean);
+    if (pathParts[0] === 'shorts' || pathParts[0] === 'embed') return pathParts[1] || null;
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export const deleteSong = async (request, response, next) => {
   try {
