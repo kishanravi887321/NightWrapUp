@@ -1,6 +1,6 @@
 import { createWriteStream } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rename, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -10,7 +10,7 @@ import env from '../config/env.js';
 const cutterKoEndpoint = env.cutterKoEndpoint;
 // const cutterKoEndpoint = 'https://cutter-ko-a071.onrender.com/mp3';
 
-export const downloadMp3 = async (youtubeUrl) => {
+export const downloadMp3 = async (youtubeUrl, options = {}) => {
   const videoId = extractYouTubeVideoId(youtubeUrl);
   if (!videoId) {
     const error = new Error('A supported YouTube URL or video ID is required.');
@@ -52,6 +52,19 @@ export const downloadMp3 = async (youtubeUrl) => {
     });
     cloudinaryUploadCompleted = true;
 
+    let localPath;
+    if (options.localDirectory) {
+      await mkdir(options.localDirectory, { recursive: true });
+      localPath = join(options.localDirectory, filename);
+      await copyFile(targetPath, localPath);
+      console.info('[mp3-cutter-ko] MP3 copied to local testing folder', {
+        requestId,
+        videoId,
+        filename,
+        localPath,
+      });
+    }
+
     return {
       filename,
       title: filename.replace(/\.mp3$/i, ''),
@@ -60,6 +73,7 @@ export const downloadMp3 = async (youtubeUrl) => {
       duration: undefined,
       url: cloudinaryAsset.secure_url,
       cloudinaryPublicId: cloudinaryAsset.public_id,
+      localPath,
     };
   } finally {
     try {
