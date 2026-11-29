@@ -32,9 +32,13 @@ export async function getYouTubeMetadata(youtubeUrl) {
   }
 
   const html = await response.text();
-  const playerResponse = parsePlayerResponse(html);
-  const videoDetails = playerResponse?.videoDetails;
-  const duration = Number(videoDetails?.lengthSeconds);
+  let videoDetails = parsePlayerResponse(html)?.videoDetails;
+  let duration = Number(videoDetails?.lengthSeconds);
+
+  if (!Number.isFinite(duration) || duration <= 0) {
+    videoDetails = (await fetchPlayerMetadata(videoId, html))?.videoDetails;
+    duration = Number(videoDetails?.lengthSeconds);
+  }
 
   if (!Number.isFinite(duration) || duration <= 0) {
     throw serviceError('Unable to verify YouTube video duration; download denied.', 422);
@@ -48,6 +52,53 @@ export async function getYouTubeMetadata(youtubeUrl) {
     thumbnail: thumbnails?.at(-1)?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
     duration,
   };
+}
+
+async function fetchPlayerMetadata(videoId, html) {
+  const apiKey = html.match(/INNERTUBE_API_KEY["']?\s*[:=]\s*["']([^"']+)/)?.[1];
+  const clientVersion = html.match(/INNERTUBE_CLIENT_VERSION["']?\s*[:=]\s*["']([^"']+)/)?.[1];
+  if (!apiKey || !clientVersion) return null;
+
+  let response;
+  try {
+    response = await fetch(
+      `https://www.youtube.com/youtubei/v1/player?key=${encodeURIComponent(apiKey)}&prettyPrint=false`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36',
+          'X-YouTube-Client-Name': '1',
+          'X-YouTube-Client-Version': clientVersion,
+        },
+        body: JSON.stringify({
+          videoId,
+          context: {
+            client: {
+              clientName: 'WEB',
+              clientVersion,
+              hl: 'en',
+            },
+          },
+        }),
+        signal: AbortSignal.timeout(10000),
+      },
+    );
+  } catch (error) {
+    throw serviceError(`Unable to retrieve YouTube player metadata: ${error.message}`, 502);
+  }
+
+  if (!response.ok) {
+    throw serviceError(`YouTube player metadata request failed with HTTP ${response.status}.`, 502);
+  }
+
+  let playerResponse;
+  try {
+    playerResponse = await response.json();
+  } catch (error) {
+    throw serviceError(`Unable to read YouTube player metadata: ${error.message}`, 502);
+  }
+  return playerResponse;
 }
 
 export function extractYouTubeVideoId(value) {
