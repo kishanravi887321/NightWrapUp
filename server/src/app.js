@@ -7,6 +7,7 @@ import libraryRoutes from './routes/library.routes.js';
 import extensionRoutes from './routes/extension.routes.js';
 import mediaRoutes from './routes/media.routes.js';
 import mobileRoutes from './routes/mobile.routes.js';
+import testingRoutes from './routes/testing.routes.js';
 import errorHandler from './middlewares/error-handler.js';
 import notFound from './middlewares/not-found.js';
 import env from './config/env.js';
@@ -47,6 +48,7 @@ app.use(cookieParser());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use('/mp3', express.static(join(serverDirectory, '../public/mp3')));
+app.use('/testing/mp3', express.static(join(serverDirectory, '../testing/mp3')));
 
 app.use('/api/health', healthRoutes);
 app.use('/api/auth', authRoutes);
@@ -54,6 +56,7 @@ app.use('/api/libraries', libraryRoutes);
 app.use('/api/extension', extensionRoutes);
 app.use('/api/media', mediaRoutes);
 app.use('/api/mobile', mobileRoutes);
+app.use('/api/testing', testingRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
