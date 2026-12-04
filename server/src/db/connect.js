@@ -10,7 +10,7 @@ const connectDatabase = async () => {
 
   if (!connectionPromise) {
     connectionPromise = mongoose
-      .connect(env.databaseUrl)
+      .connect(env.databaseUrl, { dbName: env.databaseName })
       .then(() => {
         console.log('Database connected');
       })

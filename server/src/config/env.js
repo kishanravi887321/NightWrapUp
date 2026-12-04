@@ -1,7 +1,11 @@
 const databaseUrl = process.env.MONGO_DB_URL || process.env.MONOG_DB_URL;
+const databaseName = process.env.DATABASE_NAME;
 
 if (!databaseUrl) {
   throw new Error('MONGO_DB_URL is required in the environment.');
+}
+if (!databaseName) {
+  throw new Error('DATABASE_NAME is required in the environment.');
 }
 
 const port = Number(process.env.PORT) || 5000;
@@ -23,6 +27,7 @@ if (!cutterKoEndpoint) {
 
 export default {
   databaseUrl,
+  databaseName,
   port,
   jwtAccessSecret,
   jwtRefreshSecret,
