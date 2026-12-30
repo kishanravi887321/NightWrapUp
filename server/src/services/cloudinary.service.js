@@ -2,6 +2,22 @@ import { v2 as cloudinary } from 'cloudinary';
 import { createReadStream } from 'node:fs';
 import env from '../config/env.js';
 
+export const createAudioPublicId = (title, suffix) => {
+  const titlePart = String(title || 'song')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '')
+    .slice(0, 80) || 'song';
+  const suffixPart = String(suffix)
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '');
+
+  return `nightwrapup/mp3/${titlePart}-${suffixPart}`;
+};
+
 if (env.cloudinaryCloudName && env.cloudinaryApiKey && env.cloudinaryApiSecret) {
   cloudinary.config({
     cloud_name: env.cloudinaryCloudName,

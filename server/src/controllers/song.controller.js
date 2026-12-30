@@ -8,6 +8,7 @@ import {
 } from '../services/getdataOfyt.js';
 import { downloadMp3 } from '../services/my.mp3download.reder.js';
 import {
+  createAudioPublicId,
   createSignedAudioUpload,
   deleteMp3,
   extractCloudinaryPublicId,
@@ -83,7 +84,11 @@ export const saveSongNow = async ({
     channelName: metadata.channelName,
   });
 
-  const generatedAudio = await downloadMp3(youtubeUrl);
+  const songTitle =
+    songInput.title || metadata.title || existingSong?.title || `YouTube video ${youtubeVideoId}`;
+  const generatedAudio = await downloadMp3(youtubeUrl, {
+    cloudinaryTitle: songTitle,
+  });
   console.info(`[${source}] MP3 generated and uploaded`, {
     youtubeVideoId,
     cloudinaryPublicId: generatedAudio.cloudinaryPublicId,
@@ -93,7 +98,7 @@ export const saveSongNow = async ({
   const song = await Song.findOneAndUpdate(
     { user: userId, library: library._id, youtubeVideoId },
     {
-      title: songInput.title || metadata.title || existingSong?.title || `YouTube video ${youtubeVideoId}`,
+      title: songTitle,
       youtubeUrl,
       youtubeVideoId,
       thumbnail: songInput.thumbnail || metadata.thumbnail || existingSong?.thumbnail,
@@ -211,7 +216,10 @@ export const createSongAudioUpload = async (request, response, next) => {
       throw error;
     }
 
-    const publicId = `nightwrapup/mp3/${song._id}-trimmed-${randomUUID()}`;
+    const publicId = createAudioPublicId(
+      song.title,
+      `${song._id}-trimmed-${randomUUID()}`,
+    );
     response.status(200).json({
       success: true,
       data: createSignedAudioUpload(publicId, 'm4a'),
@@ -240,10 +248,19 @@ export const replaceSongAudio = async (request, response, next) => {
     }
 
     const publicId = request.body?.publicId;
-    const publicIdPrefix = `nightwrapup/mp3/${song._id}-trimmed-`;
-    const uploadId = typeof publicId === 'string' && publicId.startsWith(publicIdPrefix)
-      ? publicId.slice(publicIdPrefix.length)
-      : '';
+    const publicIdPrefix = 'nightwrapup/mp3/';
+    const legacyUploadPrefix = `${publicIdPrefix}${song._id}-trimmed-`;
+    const uploadMarker = `-${song._id}-trimmed-`;
+    const markerIndex = typeof publicId === 'string'
+      ? publicId.lastIndexOf(uploadMarker)
+      : -1;
+    const uploadId = typeof publicId === 'string' && publicId.startsWith(legacyUploadPrefix)
+      ? publicId.slice(legacyUploadPrefix.length)
+      : typeof publicId === 'string' &&
+        publicId.startsWith(publicIdPrefix) &&
+        markerIndex > publicIdPrefix.length
+        ? publicId.slice(markerIndex + uploadMarker.length)
+        : '';
     if (!/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(uploadId)) {
       const error = new Error('Invalid trimmed audio upload ID.');
       error.statusCode = 400;

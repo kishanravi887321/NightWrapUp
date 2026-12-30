@@ -4,7 +4,7 @@ import { copyFile, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { uploadMp3 } from './cloudinary.service.js';
+import { createAudioPublicId, uploadMp3 } from './cloudinary.service.js';
 import env from '../config/env.js';
 
 const cutterKoEndpoint = env.cutterKoEndpoint;
@@ -42,9 +42,10 @@ export const downloadMp3 = async (youtubeUrl, options = {}) => {
 
     let cloudinaryAsset;
     if (options.uploadToCloudinary !== false) {
+      const cloudinaryTitle = options.cloudinaryTitle || filename.replace(/\.mp3$/i, '');
       cloudinaryAsset = await uploadMp3(
         targetPath,
-        `nightwrapup/mp3/${filename.replace(/\.mp3$/i, '')}`,
+        createAudioPublicId(cloudinaryTitle, videoId),
       );
       console.info('[mp3-cutter-ko] MP3 uploaded to Cloudinary', {
         videoId,

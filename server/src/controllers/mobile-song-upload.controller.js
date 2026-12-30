@@ -4,6 +4,7 @@ import Library from '../models/library.model.js';
 import Song from '../models/song.model.js';
 import { getDataOfYt } from '../services/getdataOfyt.js';
 import {
+  createAudioPublicId,
   createSignedAudioUpload,
   getAudioResource,
 } from '../services/cloudinary.service.js';
@@ -51,11 +52,14 @@ export const prepareMobileSongUpload = async (request, response, next) => {
       return;
     }
 
-    const pendingPublicId =
-      `nightwrapup/mp3/${existingSong?._id || new mongoose.Types.ObjectId()}-mobile-${randomUUID()}`;
     const title = metadata.title || `YouTube video ${metadata.youtubeVideoId}`;
+    const songId = existingSong?._id || new mongoose.Types.ObjectId();
+    const pendingPublicId = createAudioPublicId(
+      title,
+      `${songId}-mobile-${randomUUID()}`,
+    );
     const song = await Song.findOneAndUpdate(
-      songFilter,
+      existingSong ? songFilter : { ...songFilter, _id: songId },
       {
         title,
         youtubeUrl: youtubeUrl.trim(),
