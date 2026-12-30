@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createLibrary } from '../controllers/library.controller.js';
+import { createLibrary, renameLibrarySong } from '../controllers/library.controller.js';
 import {
   createSongAudioUpload,
   deleteSong,
@@ -15,6 +15,7 @@ const router = Router();
 
 router.use(requireAuth);
 router.post('/libraries', createLibrary);
+router.patch('/libraries/:libraryId/songs/:songId', renameLibrarySong);
 router.post('/libraries/:libraryId/songs/upload', prepareMobileSongUpload);
 router.post('/songs/:songId/audio-upload/complete', completeMobileSongUpload);
 

@@ -46,6 +46,50 @@ export const listLibrarySongs = async (request, response, next) => {
   }
 };
 
+export const renameLibrarySong = async (request, response, next) => {
+  try {
+    const { libraryId, songId } = request.params;
+    const title = request.body?.title;
+
+    if (!mongoose.Types.ObjectId.isValid(libraryId) || !mongoose.Types.ObjectId.isValid(songId)) {
+      const error = new Error('Invalid library or song ID format.');
+      error.statusCode = 400;
+      throw error;
+    }
+    if (typeof title !== 'string' || !title.trim()) {
+      const error = new Error('A non-empty song title is required.');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const library = await Library.findOne({ _id: libraryId, user: request.user.id });
+    if (!library) {
+      const error = new Error('Library not found.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const song = await Song.findOneAndUpdate(
+      { _id: songId, library: library._id, user: request.user.id },
+      { $set: { title: title.trim() } },
+      { new: true, runValidators: true },
+    );
+    if (!song) {
+      const error = new Error('Song not found in this library.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    response.status(200).json({
+      success: true,
+      message: 'Song name updated successfully.',
+      data: song,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const listExtensionLibraries = async (request, response, next) => {
   try {
     const libraries = await Library.find({ user: request.user.id })
