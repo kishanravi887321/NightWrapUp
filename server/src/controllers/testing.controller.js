@@ -7,30 +7,36 @@ const testingMp3Directory = join(
   '../../testing/mp3',
 );
 
-export const createTestingMp3 = async (request, response, next) => {
+const handleTestingMp3 = (uploadToCloudinary) => async (request, response, next) => {
   const youtubeUrl = request.body?.youtubeUrl || request.body?.url || request.query?.url;
+  const routeName = uploadToCloudinary ? 'testing-mp3' : 'testing-mp3-no-cloudinary';
   console.info('[testing-mp3] Download requested', {
     hasYoutubeUrl: Boolean(youtubeUrl),
     userId: request.user?.id,
+    uploadToCloudinary,
   });
 
   try {
     const result = await downloadMp3(youtubeUrl, {
       localDirectory: testingMp3Directory,
+      uploadToCloudinary,
     });
     const localDownloadUrl =
       `${request.protocol}://${request.get('host')}/testing/mp3/${encodeURIComponent(result.filename)}`;
 
-    console.info('[testing-mp3] Download completed', {
+    console.info(`[${routeName}] Download completed`, {
       userId: request.user?.id,
       filename: result.filename,
       localDownloadUrl,
+      uploadToCloudinary,
       cloudinaryPublicId: result.cloudinaryPublicId,
     });
 
     response.status(200).json({
       success: true,
-      message: 'Testing MP3 downloaded and saved locally.',
+      message: uploadToCloudinary
+        ? 'Testing MP3 downloaded, uploaded to Cloudinary, and saved locally.'
+        : 'Testing MP3 downloaded and saved locally without uploading to Cloudinary.',
       data: {
         filename: result.filename,
         title: result.title,
@@ -42,7 +48,7 @@ export const createTestingMp3 = async (request, response, next) => {
       },
     });
   } catch (error) {
-    console.error('[testing-mp3] Download failed', {
+    console.error(`[${routeName}] Download failed`, {
       userId: request.user?.id,
       message: error.message,
       requestId: error.requestId,
@@ -50,3 +56,6 @@ export const createTestingMp3 = async (request, response, next) => {
     next(error);
   }
 };
+
+export const createTestingMp3 = handleTestingMp3(true);
+export const createTestingMp3WithoutCloudinary = handleTestingMp3(false);

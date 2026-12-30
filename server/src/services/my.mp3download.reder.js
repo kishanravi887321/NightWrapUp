@@ -40,17 +40,20 @@ export const downloadMp3 = async (youtubeUrl, options = {}) => {
       size,
     });
 
-    const cloudinaryAsset = await uploadMp3(
-      targetPath,
-      `nightwrapup/mp3/${filename.replace(/\.mp3$/i, '')}`,
-    );
-    console.info('[mp3-cutter-ko] MP3 uploaded to Cloudinary', {
-      videoId,
-      filename,
-      publicId: cloudinaryAsset.public_id,
-      secureUrl: cloudinaryAsset.secure_url,
-    });
-    cloudinaryUploadCompleted = true;
+    let cloudinaryAsset;
+    if (options.uploadToCloudinary !== false) {
+      cloudinaryAsset = await uploadMp3(
+        targetPath,
+        `nightwrapup/mp3/${filename.replace(/\.mp3$/i, '')}`,
+      );
+      console.info('[mp3-cutter-ko] MP3 uploaded to Cloudinary', {
+        videoId,
+        filename,
+        publicId: cloudinaryAsset.public_id,
+        secureUrl: cloudinaryAsset.secure_url,
+      });
+      cloudinaryUploadCompleted = true;
+    }
 
     let localPath;
     if (options.localDirectory) {
@@ -71,8 +74,8 @@ export const downloadMp3 = async (youtubeUrl, options = {}) => {
       quality: 'mp3',
       size,
       duration: undefined,
-      url: cloudinaryAsset.secure_url,
-      cloudinaryPublicId: cloudinaryAsset.public_id,
+      url: cloudinaryAsset?.secure_url ?? null,
+      cloudinaryPublicId: cloudinaryAsset?.public_id ?? null,
       localPath,
     };
   } finally {

@@ -10,7 +10,7 @@ if (env.cloudinaryCloudName && env.cloudinaryApiKey && env.cloudinaryApiSecret) 
   });
 }
 
-export const uploadMp3 = (filePath, publicId) => {
+const uploadMp3File = (filePath, publicId) => {
   if (!env.cloudinaryCloudName || !env.cloudinaryApiKey || !env.cloudinaryApiSecret) {
     const error = new Error('Cloudinary credentials are not configured.');
     error.statusCode = 500;
@@ -42,6 +42,37 @@ export const uploadMp3 = (filePath, publicId) => {
 
     createReadStream(filePath).on('error', reject).pipe(upload);
   });
+};
+
+export const uploadMp3 = (filePath, publicId) =>
+  uploadMp3File(filePath, publicId);
+
+export const createSignedAudioUpload = (publicId) => {
+  if (!env.cloudinaryCloudName || !env.cloudinaryApiKey || !env.cloudinaryApiSecret) {
+    const error = new Error('Cloudinary credentials are not configured.');
+    error.statusCode = 500;
+    throw error;
+  }
+
+  const timestamp = Math.floor(Date.now() / 1000);
+  const parameters = { public_id: publicId, timestamp };
+  return {
+    cloudName: env.cloudinaryCloudName,
+    apiKey: env.cloudinaryApiKey,
+    timestamp,
+    publicId,
+    signature: cloudinary.utils.api_sign_request(parameters, env.cloudinaryApiSecret),
+    uploadUrl: `https://api.cloudinary.com/v1_1/${env.cloudinaryCloudName}/video/upload`,
+  };
+};
+
+export const getAudioResource = (publicId) => {
+  if (!env.cloudinaryCloudName || !env.cloudinaryApiKey || !env.cloudinaryApiSecret) {
+    const error = new Error('Cloudinary credentials are not configured.');
+    error.statusCode = 500;
+    throw error;
+  }
+  return cloudinary.api.resource(publicId, { resource_type: 'video' });
 };
 
 export const extractCloudinaryPublicId = (url) => {

@@ -1,8 +1,18 @@
 import mongoose from 'mongoose';
+import { randomUUID } from 'node:crypto';
 import Library from '../models/library.model.js';
 import Song from '../models/song.model.js';
+import {
+  extractYouTubeVideoId,
+  getDataOfYt,
+} from '../services/getdataOfyt.js';
 import { downloadMp3 } from '../services/my.mp3download.reder.js';
-import { deleteMp3, extractCloudinaryPublicId } from '../services/cloudinary.service.js';
+import {
+  createSignedAudioUpload,
+  deleteMp3,
+  extractCloudinaryPublicId,
+  getAudioResource,
+} from '../services/cloudinary.service.js';
 
 export const saveSong = async (request, response, next) => {
   try {
@@ -66,7 +76,7 @@ export const saveSongNow = async ({
     });
     return existingSong;
   }
-  const metadata = await fetchYouTubeMetadata(youtubeUrl, youtubeVideoId);
+  const metadata = await getDataOfYt(youtubeUrl);
   console.info(`[${source}] YouTube metadata ready`, {
     youtubeVideoId,
     title: metadata.title,
@@ -111,55 +121,6 @@ export const saveSongNow = async ({
 
   return song;
 };
-
-async function fetchYouTubeMetadata(youtubeUrl, youtubeVideoId) {
-  const fallback = {
-    title: null,
-    channelName: null,
-    thumbnail: `https://i.ytimg.com/vi/${youtubeVideoId}/hqdefault.jpg`,
-  };
-
-  try {
-    const metadataUrl = new URL('https://www.youtube.com/oembed');
-    metadataUrl.searchParams.set('url', youtubeUrl);
-    metadataUrl.searchParams.set('format', 'json');
-
-    const response = await fetch(metadataUrl, {
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) return fallback;
-
-    const data = await response.json();
-    return {
-      title: typeof data.title === 'string' ? data.title.trim() : fallback.title,
-      channelName: typeof data.author_name === 'string' ? data.author_name.trim() : fallback.channelName,
-      thumbnail: typeof data.thumbnail_url === 'string' ? data.thumbnail_url : fallback.thumbnail,
-    };
-  } catch (error) {
-    console.warn('Unable to fetch YouTube metadata; using fallback metadata.', error.message);
-    return fallback;
-  }
-}
-
-function extractYouTubeVideoId(value) {
-  if (typeof value !== 'string' || !value.trim()) return null;
-
-  try {
-    const url = new URL(value);
-    if (url.hostname === 'youtu.be') {
-      return url.pathname.slice(1).split('/')[0] || null;
-    }
-    if (!['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(url.hostname)) {
-      return null;
-    }
-    if (url.pathname === '/watch') return url.searchParams.get('v');
-    const pathParts = url.pathname.split('/').filter(Boolean);
-    if (pathParts[0] === 'shorts' || pathParts[0] === 'embed') return pathParts[1] || null;
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 export const deleteSong = async (request, response, next) => {
   try {
@@ -230,6 +191,133 @@ export const deleteSong = async (request, response, next) => {
       },
     });
   } catch (error) {
+    next(error);
+  }
+};
+
+export const createSongAudioUpload = async (request, response, next) => {
+  try {
+    const { songId } = request.params;
+    if (!mongoose.Types.ObjectId.isValid(songId)) {
+      const error = new Error('Invalid song ID format.');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const song = await Song.findOne({ _id: songId, user: request.user.id });
+    if (!song) {
+      const error = new Error('Song not found or unauthorized.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const publicId = `nightwrapup/mp3/${song._id}-trimmed-${randomUUID()}`;
+    response.status(200).json({
+      success: true,
+      data: createSignedAudioUpload(publicId),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const replaceSongAudio = async (request, response, next) => {
+  let uploadedPublicId;
+  let audioCommitted = false;
+
+  try {
+    const { songId } = request.params;
+    if (!mongoose.Types.ObjectId.isValid(songId)) {
+      const error = new Error('Invalid song ID format.');
+      error.statusCode = 400;
+      throw error;
+    }
+    const song = await Song.findOne({ _id: songId, user: request.user.id });
+    if (!song) {
+      const error = new Error('Song not found or unauthorized.');
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const publicId = request.body?.publicId;
+    const publicIdPrefix = `nightwrapup/mp3/${song._id}-trimmed-`;
+    const uploadId = typeof publicId === 'string' && publicId.startsWith(publicIdPrefix)
+      ? publicId.slice(publicIdPrefix.length)
+      : '';
+    if (!/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(uploadId)) {
+      const error = new Error('Invalid trimmed audio upload ID.');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const oldPublicId = song.audio?.publicId || extractCloudinaryPublicId(song.audio?.url);
+    uploadedPublicId = publicId;
+    let uploadedAudio;
+    try {
+      uploadedAudio = await getAudioResource(uploadedPublicId);
+    } catch (error) {
+      error.statusCode = error.http_code === 404 ? 400 : 502;
+      error.message = error.http_code === 404
+        ? 'The trimmed audio upload was not found in Cloudinary.'
+        : 'Could not verify the trimmed audio in Cloudinary.';
+      throw error;
+    }
+    if (
+      uploadedAudio.public_id !== publicId ||
+      uploadedAudio.resource_type !== 'video' ||
+      uploadedAudio.format?.toLowerCase() !== 'm4a' ||
+      !uploadedAudio.secure_url
+    ) {
+      const error = new Error('The Cloudinary upload is not a valid M4A audio file.');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const requestedDuration = Number(request.body?.duration);
+    const duration = Number.isFinite(requestedDuration) && requestedDuration > 0
+      ? requestedDuration
+      : uploadedAudio.duration;
+
+    song.audio = {
+      url: uploadedAudio.secure_url,
+      publicId: uploadedAudio.public_id,
+      status: 'ready',
+      quality: 'm4a',
+      size: String(uploadedAudio.bytes),
+      duration,
+      provider: 'cloudinary',
+    };
+    await song.save();
+    audioCommitted = true;
+
+    if (oldPublicId && oldPublicId !== uploadedAudio.public_id) {
+      try {
+        await deleteMp3(oldPublicId);
+      } catch (deleteError) {
+        console.error('[song-audio-replace] Previous Cloudinary asset could not be deleted.', {
+          songId: song._id.toString(),
+          publicId: oldPublicId,
+          error: deleteError.message,
+        });
+      }
+    }
+
+    response.status(200).json({
+      success: true,
+      message: 'Song audio replaced successfully.',
+      data: song,
+    });
+  } catch (error) {
+    if (uploadedPublicId && !audioCommitted) {
+      try {
+        await deleteMp3(uploadedPublicId);
+      } catch (cleanupError) {
+        console.error('[song-audio-replace] Failed to clean up the new Cloudinary asset.', {
+          publicId: uploadedPublicId,
+          error: cleanupError.message,
+        });
+      }
+    }
     next(error);
   }
 };
