@@ -47,7 +47,7 @@ const uploadMp3File = (filePath, publicId) => {
 export const uploadMp3 = (filePath, publicId) =>
   uploadMp3File(filePath, publicId);
 
-export const createSignedAudioUpload = (publicId) => {
+export const createSignedAudioUpload = (publicId, format) => {
   if (!env.cloudinaryCloudName || !env.cloudinaryApiKey || !env.cloudinaryApiSecret) {
     const error = new Error('Cloudinary credentials are not configured.');
     error.statusCode = 500;
@@ -56,11 +56,13 @@ export const createSignedAudioUpload = (publicId) => {
 
   const timestamp = Math.floor(Date.now() / 1000);
   const parameters = { public_id: publicId, timestamp };
+  if (format) parameters.format = format;
   return {
     cloudName: env.cloudinaryCloudName,
     apiKey: env.cloudinaryApiKey,
     timestamp,
     publicId,
+    ...(format ? { format } : {}),
     signature: cloudinary.utils.api_sign_request(parameters, env.cloudinaryApiSecret),
     uploadUrl: `https://api.cloudinary.com/v1_1/${env.cloudinaryCloudName}/video/upload`,
   };

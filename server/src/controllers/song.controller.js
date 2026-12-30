@@ -214,7 +214,7 @@ export const createSongAudioUpload = async (request, response, next) => {
     const publicId = `nightwrapup/mp3/${song._id}-trimmed-${randomUUID()}`;
     response.status(200).json({
       success: true,
-      data: createSignedAudioUpload(publicId),
+      data: createSignedAudioUpload(publicId, 'm4a'),
     });
   } catch (error) {
     next(error);
